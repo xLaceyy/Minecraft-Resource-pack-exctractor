@@ -1,0 +1,144 @@
+import os
+import zipfile
+import json
+import re
+import traceback
+import sys
+import time
+
+# --- Style Engine ---
+class Style:
+    CYAN, GREEN, YELLOW, RED = '\033[96m', '\033[92m', '\033[93m', '\033[91m'
+    BOLD, RESET = '\033[1m', '\033[0m'
+
+def print_banner():
+    os.system('cls' if os.name == 'nt' else 'clear')
+    print(f"{Style.CYAN}{Style.BOLD}========================================================= \n"
+          f"    MINECRAFT PRO-EXTRACTOR: PARTICLES & SWORDS ⚔️ \n"
+          f"========================================================={Style.RESET}")
+
+# --- Path Intelligence ---
+def get_resource_pack_path():
+    """Locates the Minecraft resource pack folder automatically."""
+    if os.name == 'nt': # Windows
+        base = os.path.expandvars(r'%APPDATA%\.minecraft\resourcepacks')
+    else: # Mac/Linux
+        base = os.path.expanduser('~/Library/Application Support/minecraft/resourcepacks')
+    
+    if not os.path.exists(base):
+        # Fallback to local folder if MC isn't installed in default spot
+        return os.path.dirname(os.path.abspath(sys.argv[0]))
+    return base
+
+def clean_filename(name):
+    return re.sub(r'[<>:"/\\|?*]', '', name)
+
+def progress_bar(current, total, bar_length=30):
+    fraction = current / total
+    arrow = int(fraction * bar_length - 1) * '=' + '>'
+    padding = (bar_length - len(arrow)) * ' '
+    ending = '\n' if current == total else '\r'
+    print(f"{Style.GREEN}[{arrow}{padding}] {int(fraction*100)}%{Style.RESET}", end=ending)
+
+# --- Extraction Logic ---
+def process_zip(zip_path, out_dir, options):
+    """
+    options: List containing strings like 'swords', 'sky', 'particles'
+    """
+    extracted = 0
+    with zipfile.ZipFile(zip_path, 'r') as z:
+        files = [f for f in z.infolist() if not f.is_dir()]
+        total = len(files)
+        
+        for i, file_info in enumerate(files):
+            path = file_info.filename.lower()
+            
+            # Logic Detectors
+            is_sword = 'sword' in path and ('textures' in path or 'models' in path)
+            is_sky = any(x in path for x in ['sky', 'sun', 'moon', 'clouds']) and \
+                     any(x in path for x in ['optifine', 'mcpatcher', 'environment'])
+            is_particle = ('particle' in path or 'crit' in path or 'sweep' in path) and \
+                          ('textures' in path or '.png' in path)
+            is_icon = 'pack.png' in path
+
+            if (('swords' in options and is_sword) or 
+                ('sky' in options and is_sky) or 
+                ('particles' in options and is_particle) or 
+                is_icon):
+                z.extract(file_info, out_dir)
+                extracted += 1
+            
+            if i % 15 == 0 or i == total - 1:
+                progress_bar(i + 1, total)
+                
+    return extracted
+
+# --- Features ---
+def run_extractor():
+    zip_path = input(f"\n{Style.YELLOW}[?]{Style.RESET} Path to Source Pack: ").strip().strip('\"\'')
+    if not os.path.exists(zip_path):
+        return print(f"{Style.RED}Error: File not found.{Style.RESET}")
+
+    print(f"\n{Style.BOLD}WHAT TO EXTRACT?{Style.RESET}")
+    print(f"1. Swords Only\n2. Sky Only\n3. Particles Only (Crits/Sweeps)\n4. Swords + Particles\n5. Everything")
+    
+    choice = input(f"{Style.GREEN}>> {Style.RESET}")
+    modes = {
+        '1': ['swords'], '2': ['sky'], '3': ['particles'],
+        '4': ['swords', 'particles'], '5': ['swords', 'sky', 'particles']
+    }.get(choice, ['swords'])
+
+    pack_name = clean_filename(input(f"{Style.YELLOW}[?]{Style.RESET} Name your new folder: ").strip())
+    
+    # Save directly to Minecraft folder
+    mc_path = get_resource_pack_path()
+    out_dir = os.path.join(mc_path, pack_name)
+    
+    os.makedirs(out_dir, exist_ok=True)
+    print(f"\n{Style.CYAN}[+] Working...{Style.RESET}")
+    count = process_zip(zip_path, out_dir, modes)
+    
+    # Metadata
+    with open(os.path.join(out_dir, 'pack.mcmeta'), 'w') as f:
+        json.dump({"pack": {"pack_format": 15, "description": f"Extracted by Pro-Utility"}}, f)
+
+    print(f"\n{Style.GREEN}[SUCCESS]{Style.RESET} Created: {out_dir}")
+
+def run_merger():
+    print(f"\n{Style.BOLD}SWORD & PARTICLE MERGER{Style.RESET}")
+    packs = []
+    while True:
+        p = input(f"Add Pack Path (or 'DONE'): ").strip().strip('\"\'')
+        if p.lower() == 'done': break
+        if os.path.exists(p): packs.append(p)
+
+    if not packs: return
+    
+    name = clean_filename(input("New Pack Name: ").strip())
+    out_dir = os.path.join(get_resource_pack_path(), name)
+    os.makedirs(out_dir, exist_ok=True)
+
+    for p in packs:
+        print(f"\n{Style.CYAN}[+] Processing: {os.path.basename(p)}{Style.RESET}")
+        process_zip(p, out_dir, ['swords', 'particles'])
+
+    with open(os.path.join(out_dir, 'pack.mcmeta'), 'w') as f:
+        json.dump({"pack": {"pack_format": 15, "description": "Merged Professional Pack"}}, f)
+
+# --- Main ---
+def main():
+    if os.name == 'nt': os.system('') # Enable colors
+    while True:
+        print_banner()
+        print(f"{Style.BOLD}MAIN MENU:{Style.RESET}")
+        print(f"1. Single Pack Extraction (Swords/Sky/Particles)\n2. Multi-Pack Merge (Swords + Particles)\n3. Exit")
+        
+        cmd = input(f"{Style.GREEN}Selection >> {Style.RESET}")
+        if cmd == '1': run_extractor()
+        elif cmd == '2': run_merger()
+        elif cmd == '3': break
+        
+        input(f"\n{Style.YELLOW}Done! Press Enter to return to menu...{Style.RESET}")
+
+if __name__ == "__main__":
+    main()
